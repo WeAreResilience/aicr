@@ -733,7 +733,7 @@ func scanEntry(entriesDir, entry, platform, arch string, read map[string][]byte,
 		if !b.sel.matches(platform, arch) {
 			continue
 		}
-		if err = s.scan(b.body, true); err != nil {
+		if err = s.scan(entry+".yaml", b.body, true); err != nil {
 			return nil, err
 		}
 	}
@@ -819,9 +819,10 @@ func (s *entryScan) readFile(path string) (string, error) {
 	return string(data), nil
 }
 
-// scan records the images, template image fields and runtime fetches in body
-// and, if render is true, in the files its template directives splice in.
-func (s *entryScan) scan(body string, render bool) error {
+// scan records the images, template image fields and runtime fetches in body,
+// read from file, and, if render is true, in the files its template directives
+// splice in.
+func (s *entryScan) scan(file, body string, render bool) error {
 	if render {
 		// A Go template comment renders to nothing, so a field inside one is not
 		// part of the rendered workload.
@@ -829,13 +830,13 @@ func (s *entryScan) scan(body string, render bool) error {
 	}
 	images, fields, err := scanImages(body, render)
 	if err != nil {
-		return err
+		return withPath(err, "scan catalog file", file)
 	}
 	s.images = append(s.images, images...)
 	s.fields = append(s.fields, fields...)
 	fetches, err := scanRuntimeFetches(body)
 	if err != nil {
-		return err
+		return withPath(err, "scan catalog file", file)
 	}
 	s.fetches = append(s.fetches, fetches...)
 	if !render {
@@ -844,7 +845,7 @@ func (s *entryScan) scan(body string, render bool) error {
 
 	directives, err := scanDirectives(body)
 	if err != nil {
-		return err
+		return withPath(err, "scan catalog file", file)
 	}
 	for _, d := range directives {
 		if err := s.include(d); err != nil {
@@ -889,7 +890,11 @@ func (s *entryScan) include(d directive) error {
 	if err != nil {
 		return err
 	}
-	return s.scan(data, d.fn != directiveIncludeFile)
+	file, err := filepath.Rel(s.root, path)
+	if err != nil {
+		file = path
+	}
+	return s.scan(filepath.ToSlash(file), data, d.fn != directiveIncludeFile)
 }
 
 // resolveDigest resolves a tag reference to the digest a mirror must copy.
